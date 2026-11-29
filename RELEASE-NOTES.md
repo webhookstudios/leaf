@@ -1,11 +1,12 @@
-# Leaf 1.3.3
+# Leaf 1.4.0
 
-A new app icon. Everything else works exactly as before.
+Leaf now has a theme picker. Everything else works as before.
 
-- The app icon is redrawn in the new Sedge style: a teal tile with a light symbol, the same size as before in the dock and the app grid.
+- Each note's menu has a Theme button. It opens a small window with twelve color themes, light, dark or system for the Sedge theme, and ten accent colors.
+- The theme colors Leaf's menus and dialogs. Notes keep their own colors.
 
 Install:
 
 ```bash
-sudo apt install ./leaf_1.3.3_all.deb
+sudo apt install ./leaf_1.4.0_all.deb
 ```
