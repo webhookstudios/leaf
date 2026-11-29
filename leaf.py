@@ -6,9 +6,12 @@ import os
 # Wayland doesn't let apps place their own windows; XWayland does.
 os.environ.setdefault("GDK_BACKEND", "x11")
 
+import importlib
 import json
+import math
 import signal
 import sys
+import types
 import uuid
 import tempfile
 
@@ -149,7 +152,7 @@ class Note(Gtk.Window):
         self.pin_btn.connect("clicked", self.toggle_pin)
         hbox.pack_start(self.pin_btn, False, False, 0)
 
-        menu_btn = self.icon_button("open-menu-symbolic", "Color & font size")
+        menu_btn = self.icon_button("open-menu-symbolic", "Color, font and theme")
         menu_btn.connect("clicked", self.show_menu)
         self.menu_btn = menu_btn
         hbox.pack_start(menu_btn, False, False, 0)
@@ -695,7 +698,7 @@ class Note(Gtk.Window):
             frow.pack_start(rst, False, False, 0)
         box.pack_start(frow, False, False, 0)
 
-        sizes = Gtk.Box(spacing=6, homogeneous=True)
+        sizes = Gtk.Box(spacing=4)
         smaller = Gtk.Button.new_with_label("A−")
         bigger = Gtk.Button.new_with_label("A+")
         smaller.set_tooltip_text("Smaller text")
@@ -704,6 +707,21 @@ class Note(Gtk.Window):
         bigger.connect("clicked", self.step_font, +1)
         sizes.pack_start(smaller, True, True, 0)
         sizes.pack_start(bigger, True, True, 0)
+        # Leaf's theme, for its menus and windows. It sits in this row and opens in a
+        # small window, since a menu here can't reach past the note's edges.
+        if self.app.theme is not None:
+            tbtn = Gtk.Button()
+            tbtn.add(Gtk.Image.new_from_icon_name("preferences-desktop-appearance-symbolic",
+                                                  Gtk.IconSize.BUTTON))
+            tbtn.set_focus_on_click(False)
+            tbtn.set_tooltip_text("Theme: colors for Leaf's menus and windows. "
+                                  "Notes keep their own colors.")
+            tbtn.connect("clicked", lambda *_: (pop.popdown(), self.app.show_theme_window(self)))
+            sizes.pack_start(tbtn, False, False, 0)
+            # Slimmer padding keeps this row no wider than the colors, so the menu
+            # still fits the smallest note.
+            for b in (smaller, bigger, tbtn):
+                b.get_style_context().add_class("leaf-compact")
         box.pack_start(sizes, False, False, 0)
 
         pop.add(box)
@@ -763,12 +781,31 @@ class Note(Gtk.Window):
 SEDGE_FONTS = ("YoungSerif-Regular.ttf", "PublicSans[wght].ttf", "PublicSans-Italic[wght].ttf")
 
 
+def sedge_folder():
+    """The Sedge kit: next to leaf.py when run from the source, else where the package put it."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    return next((d for d in (os.path.join(here, "sedge"), "/usr/share/leaf/sedge")
+                 if os.path.isfile(os.path.join(d, "sedge-gtk3.css"))), None)
+
+
+def load_themes(folder):
+    """The shared Sedge themes (sedge/themes.py), or None if they're missing.
+    Loaded as a small package so themes.py can import themes_data.py next to it."""
+    if folder is None or not os.path.isfile(os.path.join(folder, "themes.py")):
+        return None
+    pkg = types.ModuleType("leaf_sedge")
+    pkg.__path__ = [folder]
+    sys.modules["leaf_sedge"] = pkg
+    try:
+        return importlib.import_module("leaf_sedge.themes")
+    except Exception:  # Leaf works without themes, in the plain Sedge look
+        return None
+
+
 def apply_sedge():
     """The Sedge accent color and fonts for Leaf's menus and dialogs.
     Each note keeps its own colors and the font chosen for it."""
-    here = os.path.dirname(os.path.realpath(__file__))
-    folder = next((d for d in (os.path.join(here, "sedge"), "/usr/share/leaf/sedge")
-                   if os.path.isfile(os.path.join(d, "sedge-gtk3.css"))), None)
+    folder = sedge_folder()
     if folder is None:
         return
     try:
@@ -785,12 +822,247 @@ def apply_sedge():
         Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
+def theme_exists(name):
+    """True if a GTK 3 theme of this name is installed."""
+    dirs = [os.path.expanduser("~/.themes"),
+            os.path.join(GLib.get_user_data_dir(), "themes")]
+    dirs += [os.path.join(d, "themes") for d in GLib.get_system_data_dirs()]
+    return any(os.path.isfile(os.path.join(d, name, "gtk-3.0", "gtk.css")) for d in dirs)
+
+
+class ThemeChoice:
+    """Leaf's theme: one of the shared Sedge themes, light, dark or system for the Sedge
+    theme, and an accent color. It colors Leaf's menus and dialogs; each note keeps its own
+    colors. The choice is kept in ~/.config/io.github.webhookstudios.Leaf/theme.json, like
+    the other Sedge apps keep theirs."""
+
+    def __init__(self, themes):
+        self.t = themes
+        self.path = os.path.join(GLib.get_user_config_dir(), "io.github.webhookstudios.Leaf",
+                                 "theme.json")
+        try:
+            with open(self.path) as f:
+                stored = json.load(f)
+        except (OSError, ValueError):
+            stored = {}
+        self.state = themes.clean(stored if isinstance(stored, dict) else {})
+        self.listeners = []
+        self.pal, self.dark = themes.palette(self.state)
+        # One step above sedge-gtk3.css, so the chosen colors win.
+        self.provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), self.provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        # The desktop's light/dark setting and GTK theme, where GNOME provides them.
+        self.desktop = None
+        source = Gio.SettingsSchemaSource.get_default()
+        schema = source.lookup("org.gnome.desktop.interface", True) if source else None
+        if schema is not None and schema.has_key("color-scheme") and schema.has_key("gtk-theme"):
+            self.desktop = Gio.Settings.new("org.gnome.desktop.interface")
+            self.desktop.connect("changed::color-scheme", lambda *_: self.refresh())
+            self.desktop.connect("changed::gtk-theme", lambda *_: self.refresh())
+        self.refresh()
+
+    def get(self, key):
+        return self.state[key]
+
+    def set(self, key, value):
+        if self.state.get(key) == value:
+            return
+        self.state = self.t.clean({**self.state, key: value})
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(self.state, f, indent=2)
+            os.replace(tmp, self.path)
+        except OSError:  # the choice still applies until Leaf closes
+            pass
+        self.refresh()
+
+    def system_dark(self):
+        if self.desktop is not None:
+            return self.desktop.get_string("color-scheme") == "prefer-dark"
+        return bool(Gtk.Settings.get_default().props.gtk_application_prefer_dark_theme)
+
+    def refresh(self):
+        self.pal, self.dark = self.t.palette(self.state, self.system_dark())
+        pal, mix = self.pal, self.t.mix
+        extra = f"""
+dialog button.suggested-action:hover, dialog button.default:hover {{
+  background-image: none; background-color: {mix(pal['accent_bg'], '#000000', 0.12)}; }}
+dialog entry:focus, popover button:focus {{ border-color: {pal['accent_bg']}; }}
+popover button.leaf-compact {{ padding-left: 6px; padding-right: 6px; min-width: 0; }}
+.leaf-picker-label {{ color: {pal['muted']}; font-size: 0.85em; font-weight: bold; margin: 4px 2px 0 2px; }}
+.leaf-swatch {{ padding: 2px; border-radius: 999px; min-width: 0; min-height: 0;
+  background: none; border: none; box-shadow: none; }}
+.leaf-swatch:hover {{ box-shadow: 0 0 0 2px {mix(pal['dialog_bg'], pal['window_fg'], 0.3)}; }}
+.leaf-swatch.selected {{ box-shadow: 0 0 0 2px {pal['accent_bg']}; }}
+"""
+        self.provider.load_from_data((self.t.gtk3_css(pal) + extra).encode())
+        self.apply_gtk_dark(self.dark)
+        for fn in list(self.listeners):
+            fn()
+
+    def apply_gtk_dark(self, dark):
+        """GTK 3's own theme in the same light or dark, so lists and buttons in dialogs match.
+        The notes set all of their own colors, so they look the same either way."""
+        settings = Gtk.Settings.get_default()
+        if self.desktop is not None:
+            base = self.desktop.get_string("gtk-theme")
+            base = base[:-5] if base.endswith("-dark") else base
+            if dark and theme_exists(base + "-dark"):
+                name, prefer = base + "-dark", False
+            else:
+                name, prefer = base, dark
+            if settings.props.gtk_theme_name != name:
+                settings.props.gtk_theme_name = name
+        else:
+            prefer = dark
+        if settings.props.gtk_application_prefer_dark_theme != prefer:
+            settings.props.gtk_application_prefer_dark_theme = prefer
+
+
+def _rgb(color):
+    h = color.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def _half_circles(cr, w, h, a, b):
+    """A circle in color a with its lower-left half in color b (the shared picker's swatch)."""
+    r = min(w, h) / 2 - 1
+    cr.arc(w / 2, h / 2, r, 0, 2 * math.pi)
+    cr.set_source_rgb(*_rgb(a))
+    cr.fill_preserve()
+    cr.set_source_rgba(0.5, 0.5, 0.5, 0.45)
+    cr.set_line_width(1)
+    cr.stroke()
+    cr.arc(w / 2, h / 2, r - 1, -math.pi / 4, 3 * math.pi / 4)
+    cr.close_path()
+    cr.set_source_rgb(*_rgb(b))
+    cr.fill()
+
+
+class ThemeWindow(Gtk.Dialog):
+    """The shared Sedge theme picker, laid out the same way: theme swatches, System, Light
+    or Dark (for the Sedge theme only), then accent colors. It has its own small window
+    because a GTK 3 menu can't reach past a note's edges, and a note can be smaller than
+    the picker."""
+    SIZE = 26
+    NOT_SEDGE = "Pick the Sedge theme first. The other themes are always light or always dark."
+
+    def __init__(self, choice, parent):
+        super().__init__(title="Theme", transient_for=parent, use_header_bar=True, modal=False)
+        self.choice = choice
+        t = choice.t
+        self.set_resizable(False)
+        self.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+        self.set_icon_name("leaf")
+        area = self.get_content_area()
+        area.set_border_width(12)
+        area.set_spacing(6)
+
+        area.pack_start(self.label("Theme"), False, False, 0)
+        self.theme_btns = {}
+        grid = self.grid()
+        for i, (tid, theme) in enumerate(t.THEMES.items()):
+            b = self.swatch(theme["label"],
+                            lambda cr, w, h, tid=tid: _half_circles(cr, w, h, *t.swatch(tid)),
+                            lambda tid=tid: choice.set("theme", tid))
+            self.theme_btns[tid] = b
+            grid.attach(b, i % 6, i // 6, 1, 1)
+        area.pack_start(grid, False, False, 0)
+
+        # System, Light, Dark. An event box around them keeps the tip showing while
+        # they're greyed out.
+        self.scheme_tip = Gtk.EventBox(halign=Gtk.Align.CENTER, margin_top=4)
+        self.scheme_box = Gtk.Box()
+        self.scheme_box.get_style_context().add_class("linked")
+        self.scheme_btns = {}
+        group = None
+        for key, label in t.SCHEMES:
+            b = Gtk.RadioButton.new_with_label_from_widget(group, label)
+            b.set_mode(False)  # a toggle button, not a round radio
+            b.set_focus_on_click(False)
+            group = group or b
+            b.connect("toggled", lambda btn, key=key: btn.get_active() and choice.set("scheme", key))
+            self.scheme_btns[key] = b
+            self.scheme_box.pack_start(b, False, False, 0)
+        self.scheme_tip.add(self.scheme_box)
+        area.pack_start(self.scheme_tip, False, False, 0)
+
+        area.pack_start(self.label("Accent color"), False, False, 0)
+        self.accent_btns = {}
+        grid = self.grid()
+        for i, (color, name) in enumerate(t.ACCENTS):
+            b = self.swatch(name, lambda cr, w, h, c=color: self.draw_accent(cr, w, h, c),
+                            lambda c=color: choice.set("accent", c))
+            self.accent_btns[color] = b
+            grid.attach(b, i % 6, i // 6, 1, 1)
+        area.pack_start(grid, False, False, 0)
+
+        choice.listeners.append(self.sync)
+        self.connect("destroy", lambda *_: choice.listeners.remove(self.sync))
+        self.connect("response", lambda *_: self.destroy())
+        self.sync()
+        area.show_all()
+
+    @staticmethod
+    def label(text):
+        lab = Gtk.Label(label=text, xalign=0)
+        lab.get_style_context().add_class("leaf-picker-label")
+        return lab
+
+    @staticmethod
+    def grid():
+        return Gtk.Grid(column_spacing=4, row_spacing=4, halign=Gtk.Align.START)
+
+    def swatch(self, tip, draw, on_click):
+        b = Gtk.Button(tooltip_text=tip, relief=Gtk.ReliefStyle.NONE)
+        b.set_focus_on_click(False)
+        b.get_style_context().add_class("leaf-swatch")
+        da = Gtk.DrawingArea()
+        da.set_size_request(self.SIZE, self.SIZE)
+        da.connect("draw", lambda w, cr: draw(cr, w.get_allocated_width(), w.get_allocated_height()))
+        b.add(da)
+        b.connect("clicked", lambda *_: on_click())
+        return b
+
+    def draw_accent(self, cr, w, h, color):
+        if color:
+            cr.arc(w / 2, h / 2, min(w, h) / 2 - 1, 0, 2 * math.pi)
+            cr.set_source_rgb(*_rgb(color))
+            cr.fill()
+        else:  # the theme's own accent: half accent, half window color
+            win, accent = self.choice.t.swatch(self.choice.get("theme"))
+            _half_circles(cr, w, h, accent, win)
+
+    def sync(self):
+        state = self.choice.state
+        for tid, b in self.theme_btns.items():
+            ctx = b.get_style_context()
+            (ctx.add_class if tid == state["theme"] else ctx.remove_class)("selected")
+        for color, b in self.accent_btns.items():
+            ctx = b.get_style_context()
+            (ctx.add_class if color == state["accent"] else ctx.remove_class)("selected")
+            b.queue_draw()
+        follows = self.choice.t.THEMES[state["theme"]]["dark"] is None
+        self.scheme_box.set_sensitive(follows)
+        tip = None if follows else self.NOT_SEDGE
+        self.scheme_tip.set_tooltip_text(tip)
+        for key, b in self.scheme_btns.items():
+            b.set_tooltip_text(tip)
+            if b.get_active() != (key == state["scheme"]):
+                b.set_active(key == state["scheme"])
+
+
 class Leaf(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="io.github.webhookstudios.Leaf",
                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.notes = []
         self.started = False
+        self.theme = None          # ThemeChoice, once started
+        self.theme_window = None
         self.add_main_option("new", ord("n"), 0, 0, "Create a new note", None)
         # Logout/shutdown sends SIGTERM (or SIGHUP): save immediately, don't wait
         # for the 0.4s typing debounce.
@@ -806,6 +1078,19 @@ class Leaf(Gtk.Application):
         Gtk.Application.do_startup(self)
         bring_over_old_notes()
         apply_sedge()
+        themes = load_themes(sedge_folder())
+        if themes is not None:
+            self.theme = ThemeChoice(themes)
+
+    def show_theme_window(self, note):
+        if self.theme is None:
+            return
+        if self.theme_window is None:
+            self.theme_window = ThemeWindow(self.theme, note)
+            self.theme_window.connect("destroy", lambda *_: setattr(self, "theme_window", None))
+        else:
+            self.theme_window.set_transient_for(note)
+        self.theme_window.present()
 
     def on_signal(self):
         self.persist()
