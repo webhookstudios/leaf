@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Leaf
+GenericName=Sticky Notes
+Comment=Sticky notes for your desktop
+Exec=leaf
+Icon=leaf
+Terminal=false
+StartupNotify=false
+StartupWMClass=leaf
+Categories=Utility;
+Keywords=scrawl;sedge;notes;sticky;memo;reminder;
+Actions=new;
+
+[Desktop Action new]
+Name=New Sticky Note
+Exec=leaf --new

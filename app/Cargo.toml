@@ -1,0 +1,32 @@
+[package]
+name = "leaf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Sticky notes for your desktop"
+
+[[bin]]
+name = "leaf"
+path = "src/main.rs"
+
+[dependencies]
+sedge-kit = { path = "../crates/sedge-kit" }
+egui.workspace = true
+eframe.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+dirs.workspace = true
+fontdb = "0.23"
+ctrlc = { version = "3", features = ["termination"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["x11", "wayland"] }
+x11rb = { version = "0.13", features = ["randr"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry"] }
+
+[build-dependencies]
+# Only does anything when building for Windows (the program's icon).
+winresource = "0.1"
