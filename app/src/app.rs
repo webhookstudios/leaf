@@ -107,6 +107,7 @@ impl LeafApp {
         if self.look.as_ref() != Some(&look) {
             let p = sedge_kit::Palette::resolve(&self.theme.theme, &self.theme.scheme, &self.theme.accent, system_dark);
             sedge_kit::apply(ctx, &p);
+            crisp_text(ctx);
             self.look = Some(look);
         }
     }
@@ -367,4 +368,28 @@ pub fn root_builder(first: Option<&Note>) -> ViewportBuilder {
         Some(n) => note::builder(n),
         None => note::builder(&Note::new(store::DEFAULT_COLOR, None)),
     }
+}
+
+/// Text drawn the way dark-on-light text wants, whatever the theme: notes are always dark
+/// text on light paper. egui's dark-mode setting thickens glyphs (good for light text on dark,
+/// heavy and smudgy for dark text), and placing glyphs at fractions of a pixel softens them.
+/// LEAF_TEXT=<transfer>,<binning>,<hint> picks other settings when comparing.
+fn crisp_text(ctx: &egui::Context) {
+    use egui::epaint::FontColorTransferFunction as Tf;
+    let mut style = (*ctx.global_style()).clone();
+    let o = &mut style.visuals.text_options;
+    o.color_transfer_function = Tf::Off;
+    o.subpixel_binning = false;
+    o.font_hinting = true;
+    if let Ok(v) = std::env::var("LEAF_TEXT") {
+        let p: Vec<&str> = v.split(',').collect();
+        o.color_transfer_function = match p.first().copied() {
+            Some("dark") => Tf::TwoCoverageMinusCoverageSq,
+            Some(g) if g.starts_with('g') => Tf::Gamma(g[1..].parse().unwrap_or(1.0)),
+            _ => Tf::Off,
+        };
+        o.subpixel_binning = p.get(1) == Some(&"bin");
+        o.font_hinting = p.get(2) != Some(&"nohint");
+    }
+    ctx.set_global_style(style);
 }
