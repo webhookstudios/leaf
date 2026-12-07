@@ -50,8 +50,7 @@ fn viewport_id(id: &str) -> ViewportId {
 
 impl LeafApp {
     pub fn new(cc: &eframe::CreationContext<'_>, notes: Vec<Note>, saver: Saver, requests: mpsc::Receiver<Request>) -> Self {
-        let fonts = Fonts::default();
-        fonts.install(&cc.egui_ctx);
+        let fonts = Fonts::new(&cc.egui_ctx);
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let mut app = LeafApp {
             notes: notes.into_iter().map(|note| Entry { ui: NoteUi::new(&note), note }).collect(),
@@ -275,7 +274,7 @@ impl LeafApp {
                     });
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Default font").on_hover_text("Public Sans, Leaf's own font").clicked() {
+                        if ui.button("Default font").on_hover_text("Your computer's own font").clicked() {
                             fw.pick = None;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

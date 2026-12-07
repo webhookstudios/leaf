@@ -11,6 +11,9 @@ pub type Run = (usize, usize, String);
 pub const SCALES: [(f32, &str); 7] =
     [(0.7, "scale-0.7"), (0.85, "scale-0.85"), (1.0, ""), (1.25, "scale-1.25"), (1.5, "scale-1.5"), (2.0, "scale-2.0"), (2.6, "scale-2.6")];
 
+/// Line spacing, as a multiple of the text size (close to 1.x's).
+const LINE: f32 = 1.3;
+
 pub const BOLD: &str = "bold";
 pub const UNDERLINE: &str = "underline";
 
@@ -176,6 +179,7 @@ pub fn layout(text: &str, runs: &[Run], faces: &Faces, size: f32, color: Color32
         let family = if on(BOLD) { faces.bold.clone() } else { faces.regular.clone() };
         let fmt = TextFormat {
             font_id: FontId::new(size * scale, family),
+            line_height: Some(size * scale * LINE),
             color,
             underline: if on(UNDERLINE) { Stroke::new((size * scale / 13.0).max(1.0), color) } else { Stroke::NONE },
             ..Default::default()
@@ -184,7 +188,7 @@ pub fn layout(text: &str, runs: &[Run], faces: &Faces, size: f32, color: Color32
     }
     if n == 0 {
         // Gives an empty note a cursor of the right height.
-        job.append("", 0.0, TextFormat { font_id: FontId::new(size, faces.regular.clone()), color, ..Default::default() });
+        job.append("", 0.0, TextFormat { font_id: FontId::new(size, faces.regular.clone()), line_height: Some(size * LINE), color, ..Default::default() });
     }
     job
 }

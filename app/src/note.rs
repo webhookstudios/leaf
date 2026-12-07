@@ -26,7 +26,7 @@ pub const COLORS: [(&str, &str, [u8; 3], [u8; 3], [u8; 3]); 7] = [
 
 pub const FONT_SIZES: [u32; 8] = [10, 11, 12, 13, 14, 16, 18, 22];
 pub const MIN_SIZE: Vec2 = Vec2::new(170.0, 210.0);
-pub const HEADER_H: f32 = 30.0;
+pub const HEADER_H: f32 = 26.0;
 const BAR_W: f32 = 14.0;
 const GRIP: f32 = 18.0;
 /// How long after Leaf moves or resizes a window before its size is trusted again.
@@ -252,7 +252,7 @@ fn end_drag(st: &mut NoteUi) {
 
 /// A flat icon button in the note's own colors.
 fn note_button(ui: &mut Ui, icon: &str, tip: &str, color: Color32, hover: Color32) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(26.0, 24.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(26.0, 22.0), Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(5), hover);
     }
@@ -338,7 +338,7 @@ pub fn show(ui: &mut Ui, note: &mut Note, st: &mut NoteUi, env: &mut Env, action
                 .hint_text("Title")
                 .char_limit(80)
                 .text_color(c.text)
-                .font(FontId::new(12.5, sedge_kit::display_family()))
+                .font(FontId::new(12.0, crate::fonts::default_faces().bold))
                 .margin(egui::Margin::symmetric(4, 1))
                 .desired_width(title_rect.width());
             let r = child.add(te);
@@ -359,7 +359,7 @@ pub fn show(ui: &mut Ui, note: &mut Note, st: &mut NoteUi, env: &mut Env, action
             }
         } else {
             let (text, color) = if note.title.trim().is_empty() { ("Title", c.text.gamma_multiply(0.45)) } else { (note.title.trim(), c.text) };
-            let galley = hui.painter().layout(text.to_string(), FontId::new(12.5, sedge_kit::display_family()), color, f32::INFINITY);
+            let galley = hui.painter().layout(text.to_string(), FontId::new(12.0, crate::fonts::default_faces().bold), color, f32::INFINITY);
             let clip = hui.painter().with_clip_rect(title_rect);
             clip.galley(Pos2::new(title_rect.left(), title_rect.center().y - galley.size().y / 2.0), galley.clone(), color);
             if galley.size().x > title_rect.width() {
@@ -421,7 +421,8 @@ pub fn show(ui: &mut Ui, note: &mut Note, st: &mut NoteUi, env: &mut Env, action
             start_drag(&ctx, st, false);
         }
 
-        let text_rect = Rect::from_min_max(Pos2::new(bar.right(), body.top()), body.max);
+        // Room on both sides of the text, like 1.x (the scroll bar sits in the right one).
+        let text_rect = Rect::from_min_max(Pos2::new(bar.right() + 4.0, body.top()), Pos2::new(body.right() - 6.0, body.bottom()));
         let mut tui = ui.new_child(egui::UiBuilder::new().max_rect(text_rect).layout(egui::Layout::top_down(egui::Align::Min)));
         tui.set_clip_rect(text_rect);
         body_text(&mut tui, note, st, env, &c, actions);
@@ -524,7 +525,7 @@ fn body_text(ui: &mut Ui, note: &mut Note, st: &mut NoteUi, env: &mut Env, c: &C
             egui::TextEdit::multiline(&mut note.text)
                 .id(id)
                 .frame(egui::Frame::NONE)
-                .margin(egui::Margin { left: 4, right: 10, top: 8, bottom: 20 })
+                .margin(egui::Margin { left: 0, right: 4, top: 8, bottom: 20 })
                 .desired_width(f32::INFINITY)
                 .min_size(Vec2::new(avail.x, avail.y))
                 .lock_focus(true)
