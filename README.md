@@ -33,7 +33,7 @@ Get them from the [latest release](https://github.com/webhookstudios/leaf/releas
 On Linux:
 
 ```bash
-sudo apt install ./leaf_2.0.0_amd64.deb
+sudo apt install ./leaf_2.0.1_amd64.deb
 ```
 
 The Mac app isn't notarized yet: the first time, right-click Leaf in Applications and choose Open. On Windows, SmartScreen may ask you to confirm ("More info", then "Run anyway").

@@ -1,9 +1,15 @@
-# Leaf 2.0.0
+# Leaf 2.0.1
 
-Leaf is rebuilt from the ground up and now runs on Windows and Mac as well as Linux.
+A new look for the icon. Everything else works exactly as before.
 
-- Your notes come with you: Leaf 2 uses the same notes file as 1.x, with titles, colors, places, fonts and formatting.
-- Pick any font on your computer for a note, from a searchable list with a preview.
-- "Start at login" is now a switch in each note's menu, on every system.
-- Notes use your computer's own font, as before, unless you pick another.
-- Everything else works as before: titles, roll-up, the hover grab bar, snapping to screen edges, the formatting pop-up, keep on top, and the theme picker.
+- The app icon has a warm gold touch, matching the newer apps in the family.
+
+## Installing
+
+| System | File |
+| --- | --- |
+| Linux (Ubuntu 22.04 or newer) | `leaf_2.0.1_amd64.deb` |
+| Windows 10 and 11 | `Leaf-2.0.1-windows-x64-setup.exe` |
+| Mac | `Leaf-2.0.1-mac-universal.dmg` |
+
+The Windows and Mac files aren't signed with a paid certificate. On Windows choose **More info**, then **Run anyway**. On a Mac, open the app once, then choose **Open Anyway** under System Settings › Privacy & Security.
