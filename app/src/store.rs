@@ -326,6 +326,11 @@ impl ThemeChoice {
         Paths::get().config.join("theme.json")
     }
 
+    /// True when Leaf has kept a look here before (so the shared theme treats this as an update).
+    pub fn exists() -> bool {
+        Self::path().exists()
+    }
+
     pub fn load() -> Self {
         fs::read(Self::path()).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default()
     }

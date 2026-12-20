@@ -37,6 +37,8 @@ pub struct LeafApp {
     theme: ThemeChoice,
     look: Option<(ThemeChoice, bool)>,
     theme_open: bool,
+    /// Keeps Leaf in the shared Sedge look (webhookstudios/theme.json).
+    follower: sedge_kit::shared::Follower,
     font_window: Option<FontWindow>,
     requests: mpsc::Receiver<Request>,
     autostart: bool,
@@ -51,6 +53,9 @@ fn viewport_id(id: &str) -> ViewportId {
 impl LeafApp {
     pub fn new(cc: &eframe::CreationContext<'_>, notes: Vec<Note>, saver: Saver, requests: mpsc::Receiver<Request>) -> Self {
         let fonts = Fonts::new(&cc.egui_ctx);
+        let existed = ThemeChoice::exists();
+        let mut theme = ThemeChoice::load();
+        let follower = sedge_kit::shared::Follower::new("io.github.webhookstudios.Leaf", "Leaf", &mut theme.theme, &mut theme.scheme, &mut theme.accent, existed);
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let mut app = LeafApp {
             notes: notes.into_iter().map(|note| Entry { ui: NoteUi::new(&note), note }).collect(),
@@ -58,9 +63,10 @@ impl LeafApp {
             root_note: None,
             saver,
             fonts,
-            theme: ThemeChoice::load(),
+            theme,
             look: None,
             theme_open: false,
+            follower,
             font_window: None,
             requests,
             autostart: system::autostart::enabled(),
@@ -102,6 +108,10 @@ impl LeafApp {
     }
 
     fn apply_look(&mut self, ctx: &egui::Context) {
+        let t = &mut self.theme;
+        if self.follower.poll(ctx, &mut t.theme, &mut t.scheme, &mut t.accent) {
+            t.save();
+        }
         let system_dark = crate::desktop_dark().unwrap_or_else(|| ctx.system_theme().map(|t| t == egui::Theme::Dark).unwrap_or(false));
         let look = (self.theme.clone(), system_dark);
         if self.look.as_ref() != Some(&look) {
@@ -233,17 +243,18 @@ impl LeafApp {
         if !self.theme_open {
             return;
         }
-        let builder = ViewportBuilder::default().with_title("Theme").with_app_id("leaf").with_inner_size([300.0, 360.0]).with_resizable(false);
+        let builder = ViewportBuilder::default().with_title("Theme").with_app_id("leaf").with_inner_size([300.0, 420.0]).with_resizable(false);
         let mut close = false;
         let mut changed = false;
         let theme = &mut self.theme;
+        let follower = &mut self.follower;
         ctx.show_viewport_immediate(ViewportId::from_hash_of("leaf-theme"), builder, |ui, _| {
             close = ui.ctx().input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::Escape));
             let p = sedge_kit::palette(ui.ctx());
             egui::CentralPanel::default().frame(egui::Frame::new().fill(p.window_bg).inner_margin(14)).show(ui, |ui| {
                 ui.label(egui::RichText::new("Colors for Leaf's menus and windows. Notes keep their own colors.").small().color(p.muted));
                 ui.add_space(6.0);
-                changed = sedge_kit::theme_picker(ui, &mut theme.theme, &mut theme.scheme, &mut theme.accent).changed;
+                changed = sedge_kit::shared::picker(ui, follower, &mut theme.theme, &mut theme.scheme, &mut theme.accent).changed;
             });
         });
         if changed {
