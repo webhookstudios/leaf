@@ -14,6 +14,10 @@ pub mod autostart {
     use std::path::PathBuf;
 
     fn exe() -> String {
+        // An AppImage runs from a temporary mount that is gone at the next login: name the file itself.
+        if let Some(image) = std::env::var_os("APPIMAGE").filter(|_| cfg!(target_os = "linux")) {
+            return image.to_string_lossy().into_owned();
+        }
         let path = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "leaf".into());
         // The package's copy is on the PATH; naming it keeps working across reinstalls.
         if path == "/usr/bin/leaf" { "leaf".into() } else { path }

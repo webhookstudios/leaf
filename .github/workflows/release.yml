@@ -19,11 +19,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test -p leaf
       - run: ./build-deb.sh
+      - name: Wrap the .deb as an AppImage
+        run: sudo apt-get install -y squashfs-tools && packaging/appimage.sh dist/*.deb dist
       - run: target/release/leaf --self-check
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: dist/*.deb
+          path: |
+            dist/*.deb
+            dist/*.AppImage
 
   windows:
     runs-on: windows-latest
